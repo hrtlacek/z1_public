@@ -1,0 +1,136 @@
+# Lives in hrtlacek/z1_public (moved from the private hrtlacek/z1 so the
+# build runs on a public repo's free runners). It checks out the private
+# source with the read-only secret Z1_SOURCE_READ (fine-grained token:
+# hrtlacek/z1 only, Contents: read). It starts when z1's forward-tag.yml
+# sends a `z1-tag` repository_dispatch for a pushed v* tag, or by hand.
+#
+# macOS CI -- macOSReleasePlan.md's own "Piece 2". Answers the one
+# question this project has never been able to check for itself: does
+# `cargo build --workspace` (and, best-effort, `cargo test --workspace`)
+# actually succeed on a real macOS machine at all. `macos-15` is pinned
+# explicitly rather than `macos-latest`, so the runner's own OS/toolchain
+# baseline can't silently drift out from under this workflow between
+# runs -- bump it deliberately, not by GitHub's own schedule. Bumped
+# from `macos-14` (2026-12-02, tatr `20261202-115919`) -- GitHub
+# retired the macos-14 image in early November 2026; every job
+# requesting it was being cancelled ~1s after start with no runner ever
+# assigned (`The configuration 'macos-14-arm64-us-default' is not
+# supported`), not a build failure of this project's own code.
+#
+# The one thing every step here assumes and depends on: `llvm-sys`
+# defaults to *static* linking (no `-force-dynamic` feature enabled in
+# `engine/Cargo.toml`), so this LLVM setup is a *build*-time-only
+# concern -- nothing an end user running a released binary ever needs
+# (see macOSReleasePlan.md's own opening finding). `LLVM_SYS_231_PREFIX`
+# is what `llvm-sys`'s build script reads to find Homebrew's keg-only
+# `llvm-config`, matching `engine/Cargo.toml`'s pinned `inkwell` feature
+# (`llvm23-1`) exactly. Bumped from `LLVM_SYS_221_PREFIX`/`llvm22-1`
+# (2026-11-02) -- exactly the "Homebrew's llvm formula moves past this
+# repo's own pin" scenario `macOSReleasePlan.md`'s own "Ongoing risk to
+# watch" section already anticipated: the local dev machine's system
+# LLVM was upgraded to 23 first (forcing `engine/Cargo.toml`'s own
+# `inkwell`/`llvm-sys` bump, `65f4329`), this workflow's env var just
+# needed to catch up. If a future bump moves the major version again,
+# this number needs to move with it the same way.
+name: macOS CI
+
+# macOS runners bill at 10x the Linux rate, and this repo is on the
+# free GitHub Actions allowance (2,000 min/month for a private repo,
+# reset monthly). Running this on *every* push to `main` -- even gated
+# to Rust-only paths -- still burned through that allowance, since
+# nearly every push here touches *.rs. So: only on a version-bump tag
+# push (same trigger release.yml already uses -- "v*"), a weekly
+# scheduled sanity run, and on demand. Push a branch or open a PR you
+# specifically want checked on macOS and trigger this by hand (Actions
+# tab -> Run workflow) against it.
+on:
+  repository_dispatch:
+    types: [z1-tag]
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "z1 branch/tag/SHA to check (empty: z1's main) on macOS"
+        required: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.ref || github.event.client_payload.tag || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: hrtlacek/z1
+          token: ${{ secrets.Z1_SOURCE_READ }}
+          ref: ${{ inputs.ref || github.event.client_payload.tag || '' }}
+
+      - name: Install Rust
+        run: rustup default stable
+
+      - name: Cache cargo registry/target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install LLVM (Homebrew)
+        run: brew install llvm
+
+      - name: Point the build at Homebrew's keg-only LLVM
+        # Keg-only: Homebrew deliberately does *not* symlink this onto
+        # PATH, to avoid clobbering Xcode's own bundled clang/llvm --
+        # `llvm-sys` needs the prefix env var to find `llvm-config` at
+        # all, and `PATH` itself for anything that shells out to the
+        # `llvm-config`/`clang` binaries directly.
+        run: |
+          echo "LLVM_SYS_231_PREFIX=$(brew --prefix llvm)" >> "$GITHUB_ENV"
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+
+      - name: cargo build --workspace
+        run: cargo build --workspace --verbose
+
+      # Most of this suite is pure logic with no real audio/MIDI/display
+      # dependency (macOSPortDraft.md's own testing-plan section 2), so
+      # this should mostly just work -- but a few tests reach for a real
+      # MIDI loopback device this runner won't have, and this is
+      # genuinely the first time this whole suite has ever run on macOS
+      # at all. Deliberately *not* gated with `continue-on-error` here:
+      # a red test step on the first real run is exactly the informative
+      # signal macOSReleasePlan.md's own Piece 2 design expects --
+      # whatever fails needs triaging (an `#[ignore]` with a doc comment
+      # explaining why, matching this project's own existing convention
+      # for environment-dependent tests) and writing back into
+      # macOSPortDraft.md/PROGRESS.md once actually known, not guessed
+      # at or silently hidden ahead of time.
+      #
+      # `--test-threads=2`: `engine/tests/bridge.rs` alone spawns a real
+      # `server` subprocess (plus its own audio-ticking thread) per test,
+      # ~174 of them -- under full default parallelism those compete hard
+      # for CPU, and several of this file's own real-wall-clock polling
+      # loops (generous, but still finite, timeouts) can then miss their
+      # own window purely from scheduling starvation, not a real bug --
+      # confirmed directly: a *different* random test failed each full-
+      # parallelism run, every one of them passed cleanly rerun alone,
+      # and dropping to `--test-threads=2` on a 16-core dev machine cut
+      # the failure rate from "nearly every run" to roughly 1-in-3. A
+      # `macos-15` runner has only 3 vCPUs -- meaningfully less headroom
+      # than that dev machine already had, so this is a real, direct
+      # contributor to this job's own flakiness, not just a local
+      # artifact.
+      - name: cargo test --workspace
+        run: cargo test --workspace --verbose -- --test-threads=2
+
+      # Same reasoning as ci-linux.yml's own identical step -- until
+      # this existed, neither workflow ever ran any Python test at all,
+      # so the buffer-`init_script` regression sweep (`python/test_
+      # patch_init_scripts.py`) never actually ran anywhere
+      # (`tasks/20261218-19_59_55`).
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: uv run pytest (python/)
+        working-directory: python
+        run: |
+          uv sync
+          uv run pytest

@@ -1,0 +1,222 @@
+# Lives in hrtlacek/z1_public (moved from the private hrtlacek/z1 so the
+# build runs on a public repo's free runners). It checks out the private
+# source with the read-only secret Z1_SOURCE_READ (fine-grained token:
+# hrtlacek/z1 only, Contents: read). It starts when z1's forward-tag.yml
+# sends a `z1-tag` repository_dispatch for a pushed v* tag, or by hand.
+#
+# macOS release build -- macOSReleasePlan.md's own "Piece 2" continuation
+# (that document's own numbering: "Once ci.yml is green: release.yml +
+# scripts/install_macos.sh + check_system.py --runtime"). Builds arm64
+# release binaries and publishes them as GitHub Release assets whenever
+# a version tag (v*) is pushed -- this is exactly what scripts/install_
+# macos.sh downloads; see that script's own doc, and macOSReleasePlan.md
+# for the full Track-A-vs-Track-B design this implements.
+#
+# Same LLVM/toolchain setup ci.yml already has and already proved works
+# on a real macos-14 runner (three real runs, `PROGRESS.md`'s own "ci.
+# yml's Nth real run" entries) -- see that file's own comments for why
+# each piece is there, including the `LLVM_SYS_231_PREFIX`/`llvm23-1`
+# bump (2026-11-02). This workflow only differs in what happens once
+# the build succeeds: --release, strip, package, publish, instead of
+# just proving `cargo test` passes.
+#
+# `runs-on` bumped to `macos-15` alongside ci.yml's own matching bump
+# (2026-12-02, tatr `20261202-115919`) -- GitHub retired the macos-14
+# image in early November 2026, so the v0.1.7 tag push that should have
+# triggered this workflow never got a runner at all.
+name: macOS Release
+
+on:
+  repository_dispatch:
+    types: [z1-tag]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build and publish a release for (e.g. v0.1.0) -- for re-running this workflow by hand against an existing tag, not for creating a new one"
+        required: true
+
+# softprops/action-gh-release needs write access to create/update the
+# Release itself and attach assets to it -- the default GITHUB_TOKEN's
+# own permissions are otherwise read-only for a workflow triggered by a
+# tag push.
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: hrtlacek/z1
+          token: ${{ secrets.Z1_SOURCE_READ }}
+          ref: ${{ inputs.tag || github.event.client_payload.tag }}
+
+      - name: Install Rust
+        run: rustup default stable
+
+      - name: Cache cargo registry/target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install LLVM (Homebrew)
+        run: brew install llvm
+
+      - name: Point the build at Homebrew's keg-only LLVM
+        run: |
+          echo "LLVM_SYS_231_PREFIX=$(brew --prefix llvm)" >> "$GITHUB_ENV"
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+
+      - name: cargo build --workspace --release
+        run: cargo build --workspace --release --verbose
+
+      - name: Strip the release binaries
+        # Done here, once, *before* dylib bundling and packaging -- both
+        # `strip` and `install_name_tool` (next step) invalidate the
+        # ad-hoc linker signature an Apple-Silicon `cargo build` emits,
+        # so the single re-sign at the end of `bundle_macos_dylibs.sh`
+        # (and the bundle re-sign in `build_macos_app.sh`) must be the
+        # last Mach-O mutation. Real Mac test 2026-09-10 (`macOStestrun/
+        # `): the released `.app` was rejected as "damaged" because it
+        # shipped stripped + relinked binaries whose signatures nothing
+        # re-created.
+        run: strip target/release/z1 target/release/server target/release/gui
+
+      - name: Confirm the launcher's own --version matches the tag being released
+        # Cheap, real sanity check -- `launcher/Cargo.toml`'s own
+        # `version` is what `z1 --version` actually prints (`main.rs`'s
+        # own `env!("CARGO_PKG_VERSION")`); catches a forgotten version
+        # bump before it ships under a mismatched tag, rather than
+        # silently publishing one.
+        run: |
+          tag="${{ inputs.tag || github.event.client_payload.tag }}"
+          reported="$(./target/release/z1 --version | awk '{print $2}')"
+          if [ "v${reported}" != "$tag" ]; then
+            echo "z1 --version reports ${reported}, but this is being released as ${tag} -- bump launcher/Cargo.toml's own version first" >&2
+            exit 1
+          fi
+
+      - name: Bundle non-system dylibs (macOSReleasePlan.md's own "one finding" correction)
+        # Real, user-reported bug on the v0.1.1 release, verbatim
+        # (translated): "The server immediately crashes with dyld:
+        # Library not loaded: /opt/homebrew/opt/z3/lib/libz3.5.1.dylib
+        # ... Z1.app does not contain these libraries." `inkwell`'s
+        # static LLVM linking does *not* make LLVM's own optional
+        # subsystems (z3, zstd) static too -- Homebrew's LLVM build
+        # still references them as separate dylibs at their absolute
+        # build-machine path. Run once here, before either packaging
+        # step below, directly on the shared `target/release` build --
+        # both the tarball and the `.app` bundle copy `z1`/`server`/
+        # `gui` (already fixed up) and `lib/` (whatever needed bundling,
+        # possibly nothing) from this same place. See `scripts/bundle_
+        # macos_dylibs.sh`'s own doc for the full mechanism.
+        run: scripts/bundle_macos_dylibs.sh target/release z1 server gui
+
+      - name: Verify no remaining non-system dependencies
+        # The CI check half of the fix -- catches this exact class of
+        # regression automatically (a future Homebrew LLVM update
+        # pulling in some *other* optional dependency, say) instead of
+        # only finding out from a real user's crash report again.
+        run: |
+          fail=0
+          for bin in target/release/z1 target/release/server target/release/gui; do
+            bad="$(otool -L "$bin" | tail -n +2 | awk '{print $1}' | grep -v -E '^(/usr/lib/|/System/|@rpath/|@executable_path/|@loader_path/)' || true)"
+            if [ -n "$bad" ]; then
+              echo "::error::${bin} still references non-system, non-bundled libraries:"
+              echo "$bad"
+              fail=1
+            fi
+          done
+          if [ "$fail" -ne 0 ]; then
+            echo "scripts/bundle_macos_dylibs.sh should have caught and bundled these -- check its own is_untouchable() allowlist and this job's Homebrew LLVM setup" >&2
+            exit 1
+          fi
+
+      - name: Package the three binaries into one tarball
+        # `launcher`'s own `z1` binary finds `server`/`gui` relative to
+        # its own executable path (`launcher/src/main.rs`'s own doc) --
+        # this flat layout (all three siblings in one directory) is
+        # exactly what that lookup expects, no further structure needed.
+        # `lib/` (if `bundle_macos_dylibs.sh` above needed one) travels
+        # alongside as a fourth sibling -- its own `@executable_path/lib`
+        # rpath entry expects exactly that. `python/` travels alongside
+        # too, so `gui/src/python_env.rs`'s `python_root()` (which checks
+        # `<exe dir>/python`) makes Analyze/console work from a plain
+        # `install_macos.sh` extraction, not just the `.app`. `patches/`
+        # travels the same way, for the same reason on the GUI's Load
+        # menu side: `gui/src/patch_file.rs`'s `patches_dir()` checks
+        # `<exe dir>/patches` -- without this, the Load menu is empty on
+        # a fresh install (real, user-reported symptom).
+        run: |
+          tag="${{ inputs.tag || github.event.client_payload.tag }}"
+          stage="z1-macos-arm64-${tag}"
+          mkdir -p "$stage"
+          # Already stripped + dylib-bundled + ad-hoc re-signed in the
+          # steps above -- copy as-is (a re-`strip` here would break the
+          # signature again).
+          cp target/release/z1 target/release/server target/release/gui "$stage/"
+          if [ -d target/release/lib ]; then
+            cp -R target/release/lib "$stage/"
+          fi
+          mkdir -p "$stage/python"
+          rsync -a \
+            --exclude '.venv' --exclude '__pycache__' --exclude '.pytest_cache' \
+            --exclude '.git' --exclude '*.pyc' --exclude '*.wav' \
+            python/ "$stage/python/"
+          # Tracked patches minus .gitignore'd, tests/ and personal/ --
+          # see scripts/release_patches.sh.
+          scripts/release_patches.sh . "$stage/patches"
+          tar -czf "${stage}.tar.gz" "$stage"
+          shasum -a 256 "${stage}.tar.gz" > "${stage}.tar.gz.sha256"
+          echo "ASSET_TARBALL=${stage}.tar.gz" >> "$GITHUB_ENV"
+          echo "ASSET_CHECKSUM=${stage}.tar.gz.sha256" >> "$GITHUB_ENV"
+
+      - name: Package Z1.app (macOSReleasePlan.md's own Piece 5)
+        # A drag-to-Applications, double-click alternative to the plain
+        # tarball above -- same three binaries, no Terminal needed at
+        # all. Built from the same --release output, stripped the same
+        # way the tarball's own binaries already are.
+        run: |
+          tag="${{ inputs.tag || github.event.client_payload.tag }}"
+          version="${tag#v}"
+          # No `strip` here -- done once, early. `build_macos_app.sh`
+          # bundles `python/` into Contents/Resources and ad-hoc signs +
+          # verifies the finished bundle before zipping.
+          scripts/build_macos_app.sh "$version" target/release .
+          zip_path="z1-macos-arm64-${tag}.zip"
+          shasum -a 256 "$zip_path" > "${zip_path}.sha256"
+          echo "ASSET_APP_ZIP=${zip_path}" >> "$GITHUB_ENV"
+          echo "ASSET_APP_CHECKSUM=${zip_path}.sha256" >> "$GITHUB_ENV"
+
+      - name: Verify the packaged Z1.app survives a zip round-trip
+        # The exact failure the 2026-09-10 real Mac test hit was only
+        # visible *after* download+unzip: `codesign --verify` reporting
+        # "code has no resources but signature indicates they must be
+        # present", no `Contents/_CodeSignature`. Re-check here on a
+        # fresh extraction of the artifact that actually ships.
+        # `spctl --assess` is deliberately NOT gated on: without a
+        # Developer ID / notarisation it reports `rejected` for any
+        # ad-hoc bundle by design -- that's the documented right-click-
+        # to-Open friction, not the "damaged" bug.
+        run: |
+          tag="${{ inputs.tag || github.event.client_payload.tag }}"
+          rm -rf _verify && mkdir _verify
+          ditto -x -k "z1-macos-arm64-${tag}.zip" _verify
+          test -d "_verify/Z1.app/Contents/_CodeSignature" \
+            || { echo "::error::packaged Z1.app has no _CodeSignature seal"; exit 1; }
+          test -f "_verify/Z1.app/Contents/Resources/python/pyproject.toml" \
+            || { echo "::error::packaged Z1.app is missing the bundled python/ project"; exit 1; }
+          test -d "_verify/Z1.app/Contents/Resources/patches" \
+            || { echo "::error::packaged Z1.app is missing the bundled patches/ directory"; exit 1; }
+          codesign --verify --strict --verbose=2 "_verify/Z1.app"
+          codesign -dv --verbose=4 "_verify/Z1.app" 2>&1 | sed -n '1,12p'
+          rm -rf _verify
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.event.client_payload.tag }}
+          files: |
+            ${{ env.ASSET_TARBALL }}
+            ${{ env.ASSET_CHECKSUM }}
+            ${{ env.ASSET_APP_ZIP }}
+            ${{ env.ASSET_APP_CHECKSUM }}

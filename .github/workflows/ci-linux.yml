@@ -1,0 +1,169 @@
+# Lives in hrtlacek/z1_public (moved from the private hrtlacek/z1 so the
+# build runs on a public repo's free runners). It checks out the private
+# source with the read-only secret Z1_SOURCE_READ (fine-grained token:
+# hrtlacek/z1 only, Contents: read). It starts when z1's forward-tag.yml
+# sends a `z1-tag` repository_dispatch for a pushed v* tag, or by hand.
+#
+# Linux CI -- `tasks/20261215-19_50_05` ("include linux in CI"), user,
+# verbatim: "It would be great to have tags in the readme like we have
+# for mac os for linux as well... I imagine these would be test runs on
+# a linux machine on version bump." Sibling of ci.yml (macOS), kept as
+# its own file rather than a second job in that one so each platform
+# keeps its own badge/name -- ci.yml's own "macOS CI" name predates this
+# file and shouldn't need to change just because a second platform
+# showed up.
+#
+# Unlike macOS (Homebrew's single current `llvm` formula), Ubuntu's own
+# default apt repos don't reliably carry whichever LLVM major this
+# workspace is pinned to (`engine/Cargo.toml`'s `llvm23` default
+# feature) -- apt.llvm.org's own `llvm.sh` bootstrap script is the
+# standard way other LLVM-linking Rust projects pin an exact major on a
+# stock Ubuntu runner, so that's used here instead of a plain `apt-get
+# install llvm`. If `engine/Cargo.toml`'s default feature/major ever
+# moves (see ci.yml's own comment on the same pin), the `./llvm.sh 23`
+# argument below needs to move with it.
+#
+# `eframe`/`egui` (windowing + GL) and `rfd` (the native Save/Open
+# dialog, GTK-backed on Linux) both need their own dev headers present
+# at *build* time even though this job never actually opens a window --
+# same "no runner display needed, just the headers" situation `cargo
+# build`/`cargo test` for any GUI crate has on Linux. `libasound2-dev`
+# is `cpal`'s own ALSA dependency, same thing.
+#
+# NOT yet verified against a real GitHub-hosted run (no tag has been
+# pushed since this file was added) -- written by close analogy to
+# ci.yml's own already-proven shape and this project's own working
+# local Arch/Manjaro dev build, but the exact apt package list has only
+# been reasoned through, not confirmed on an actual `ubuntu-latest`
+# runner. Expect the first real run to need at least one round of
+# fixing, same as ci.yml's own history before it went green.
+name: Linux CI
+
+# Same reasoning as ci.yml's own comment for why this isn't "every
+# push" -- Linux runners are cheap, but there's no reason to burn
+# through the free-tier minutes any faster than macOS already does for
+# symmetric coverage.
+on:
+  repository_dispatch:
+    types: [z1-tag]
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "z1 branch/tag/SHA to check (empty: z1's main) on Linux"
+        required: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.ref || github.event.client_payload.tag || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    # `tasks/20261222-11_22_18` ("Linux CI fail"), real CI failure:
+    # `System.IO.IOException: No space left on device` -- the runner's
+    # own disk filled up partway through the job. Unlike release-
+    # linux.yml (same `ubuntu-latest` runner type, never hit this), this
+    # job builds the *dev* profile (`cargo build`) *and* a separate test
+    # profile (`cargo test`) -- both default to full, unstripped
+    # debuginfo, which balloons `target/` dramatically for a workspace
+    # statically linking LLVM (`inkwell`/`llvm-sys`) the way `engine`
+    # does; release.yml's own release profile has no debuginfo by
+    # default and never hit this. `CARGO_PROFILE_DEV_DEBUG: 0` below
+    # applies to both (`cargo test` uses the `dev` profile's own
+    # settings unless a separate `[profile.test]` overrides them, which
+    # this workspace's `Cargo.toml` doesn't), shrinking the single
+    # biggest disk consumer without touching local dev builds at all
+    # (env-scoped to this job, not a `Cargo.toml` change).
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: hrtlacek/z1
+          token: ${{ secrets.Z1_SOURCE_READ }}
+          ref: ${{ inputs.ref || github.event.client_payload.tag || '' }}
+
+      # Cheap, additional headroom alongside the debuginfo reduction
+      # above: a GitHub-hosted `ubuntu-latest` runner preinstalls several
+      # large toolchains this job never touches (.NET, Android SDK, GHC,
+      # CodeQL, Docker images) -- removing them is a well-known, widely
+      # used mitigation for exactly this "No space left on device"
+      # failure shape on hosted runners.
+      - name: Free up preinstalled runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force 2>/dev/null || true
+          df -h /
+
+      - name: Install Rust
+        run: rustup default stable
+
+      - name: Cache cargo registry/target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install LLVM 23 (apt.llvm.org)
+        run: |
+          wget https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 23
+          # `llvm.sh`'s bare (non-"all") package set never pulls in Polly
+          # -- it's gated behind the script's own `all` argument, which
+          # also drags in lldb/lld/clangd/libclang-rt we don't need, so
+          # installing just this one dev package directly is narrower.
+          # `llvm-config-23` reports `Polly`/`PollyISL` as libraries to
+          # link regardless of whether the matching .deb is installed (it
+          # just reflects how the upstream build was configured), so
+          # `llvm-sys`'s build script always asks for them -- without
+          # this, the link step fails with "could not find native static
+          # library `Polly`" (real CI failure, `tasks/20261218-12_58_58`).
+          sudo apt-get install -y libpolly-23-dev
+          echo "LLVM_SYS_231_PREFIX=$(llvm-config-23 --prefix)" >> "$GITHUB_ENV"
+
+      - name: Install GUI/audio build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libasound2-dev \
+            libgtk-3-dev \
+            libxkbcommon-dev \
+            libx11-dev \
+            libxcb1-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxrandr-dev \
+            libxi-dev \
+            libgl1-mesa-dev \
+            pkg-config
+
+      - name: cargo build --workspace
+        run: cargo build --workspace --verbose
+
+      # Same `--test-threads=2` reasoning as ci.yml's own identical step
+      # -- `engine/tests/bridge.rs` spawns a real `server` subprocess per
+      # test; a shared-core CI runner has even less headroom than the
+      # macOS runner that reasoning was written against.
+      - name: cargo test --workspace
+        run: cargo test --workspace --verbose -- --test-threads=2
+
+      # `tasks/20261218-19_59_55` ("buffer scriptbroken: why was this
+      # not caught?"), user, verbatim: "This sort of breaking of
+      # existing functionality needs to be caught!" -- until this step
+      # existed, neither this workflow nor ci.yml ever ran any Python
+      # test at all, so `python/test_patch_init_scripts.py` (which
+      # already existed, dynamically discovering every real `(patch,
+      # buffer)` pair with an `init_script`) never actually ran
+      # anywhere, opt-in gate or not. `uv sync` first, matching python/
+      # README.md's own documented setup -- `uv run` auto-syncs too, but
+      # doing it as its own step keeps a dependency-resolution failure
+      # visibly distinct from a real test failure.
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: uv run pytest (python/)
+        working-directory: python
+        run: |
+          uv sync
+          uv run pytest
