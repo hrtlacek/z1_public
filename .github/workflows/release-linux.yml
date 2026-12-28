@@ -94,9 +94,18 @@ jobs:
 
       - name: cargo build --workspace --release
         run: cargo build --workspace --release --verbose
+        env:
+          # Crash reports go here (gui/src/crash_upload.rs). The
+          # repository variable Z1_CRASH_ENDPOINT holds the Worker URL;
+          # unset, the build has crash reporting off.
+          Z1_CRASH_ENDPOINT: ${{ vars.Z1_CRASH_ENDPOINT }}
 
-      - name: Strip the release binaries
-        run: strip target/release/z1 target/release/server target/release/gui
+      # No `strip`: the symbol table it removes is what gives crash-report
+      # backtraces function names (tasks/20261228-13_51_15), for about
+      # 2.5 MB more download. Line numbers per frame would need
+      # `debug = "line-tables-only"` in the release profile and
+      # `objcopy --compress-debug-sections=zlib` here: about 3x the
+      # download.
 
       - name: Confirm the launcher's own --version matches the tag being released
         # Same sanity check release.yml's own macOS job already has --
@@ -105,7 +114,7 @@ jobs:
           tag="${{ inputs.tag || github.event.client_payload.tag }}"
           reported="$(./target/release/z1 --version | awk '{print $2}')"
           if [ "v${reported}" != "$tag" ]; then
-            echo "z1 --version reports ${reported}, but this is being released as ${tag} -- bump launcher/Cargo.toml's own version first" >&2
+            echo "z1 --version reports ${reported}, but this is being released as ${tag} -- bump the version in z1's root Cargo.toml ([workspace.package]) first" >&2
             exit 1
           fi
 
