@@ -146,6 +146,17 @@ jobs:
       # -- `engine/tests/bridge.rs` spawns a real `server` subprocess per
       # test; a shared-core CI runner has even less headroom than the
       # macOS runner that reasoning was written against.
+      # Before `cargo test`, not just before pytest: gui's render_patch
+      # tests run a Buffer's init_script through `uv run` (offline
+      # rendering, tasks/20261229-18_40_36) and fail without it -- the
+      # macOS runner has no uv of its own.
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: uv sync (python/)
+        working-directory: python
+        run: uv sync
+
       - name: cargo test --workspace
         run: cargo test --workspace --verbose -- --test-threads=2
 
@@ -160,8 +171,6 @@ jobs:
       # README.md's own documented setup -- `uv run` auto-syncs too, but
       # doing it as its own step keeps a dependency-resolution failure
       # visibly distinct from a real test failure.
-      - name: Install uv
-        uses: astral-sh/setup-uv@v6
 
       - name: uv run pytest (python/)
         working-directory: python

@@ -119,6 +119,17 @@ jobs:
       # than that dev machine already had, so this is a real, direct
       # contributor to this job's own flakiness, not just a local
       # artifact.
+      # Before `cargo test`, not just before pytest: gui's render_patch
+      # tests run a Buffer's init_script through `uv run` (offline
+      # rendering, tasks/20261229-18_40_36) and fail without it -- the
+      # macOS runner has no uv of its own.
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: uv sync (python/)
+        working-directory: python
+        run: uv sync
+
       - name: cargo test --workspace
         run: cargo test --workspace --verbose -- --test-threads=2
 
@@ -127,8 +138,6 @@ jobs:
       # so the buffer-`init_script` regression sweep (`python/test_
       # patch_init_scripts.py`) never actually ran anywhere
       # (`tasks/20261218-19_59_55`).
-      - name: Install uv
-        uses: astral-sh/setup-uv@v6
 
       - name: uv run pytest (python/)
         working-directory: python
