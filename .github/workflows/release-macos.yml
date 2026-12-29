@@ -106,7 +106,7 @@ jobs:
         # `gui` (already fixed up) and `lib/` (whatever needed bundling,
         # possibly nothing) from this same place. See `scripts/bundle_
         # macos_dylibs.sh`'s own doc for the full mechanism.
-        run: scripts/bundle_macos_dylibs.sh target/release z1 server gui
+        run: scripts/bundle_macos_dylibs.sh target/release z1 server gui render_offline
 
       - name: Verify no remaining non-system dependencies
         # The CI check half of the fix -- catches this exact class of
@@ -115,7 +115,7 @@ jobs:
         # only finding out from a real user's crash report again.
         run: |
           fail=0
-          for bin in target/release/z1 target/release/server target/release/gui; do
+          for bin in target/release/z1 target/release/server target/release/gui target/release/render_offline; do
             bad="$(otool -L "$bin" | tail -n +2 | awk '{print $1}' | grep -v -E '^(/usr/lib/|/System/|@rpath/|@executable_path/|@loader_path/)' || true)"
             if [ -n "$bad" ]; then
               echo "::error::${bin} still references non-system, non-bundled libraries:"
@@ -128,7 +128,7 @@ jobs:
             exit 1
           fi
 
-      - name: Package the three binaries into one tarball
+      - name: Package the four binaries into one tarball
         # `launcher`'s own `z1` binary finds `server`/`gui` relative to
         # its own executable path (`launcher/src/main.rs`'s own doc) --
         # this flat layout (all three siblings in one directory) is
@@ -149,7 +149,7 @@ jobs:
           mkdir -p "$stage"
           # Already dylib-bundled + ad-hoc re-signed in the steps above --
           # copy as-is (any Mach-O change here would break the signature).
-          cp target/release/z1 target/release/server target/release/gui "$stage/"
+          cp target/release/z1 target/release/server target/release/gui target/release/render_offline "$stage/"
           if [ -d target/release/lib ]; then
             cp -R target/release/lib "$stage/"
           fi

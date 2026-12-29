@@ -118,7 +118,7 @@ jobs:
             exit 1
           fi
 
-      - name: Package the three binaries into one tarball
+      - name: Package the four binaries into one tarball
         # Same flat-sibling layout release.yml's own macOS tarball uses
         # -- see that step's own doc for why each piece travels alongside
         # the binaries (`launcher`'s own relative-path lookup, `python_
@@ -127,7 +127,7 @@ jobs:
           tag="${{ inputs.tag || github.event.client_payload.tag }}"
           stage="z1-linux-x86_64-${tag}"
           mkdir -p "$stage"
-          cp target/release/z1 target/release/server target/release/gui "$stage/"
+          cp target/release/z1 target/release/server target/release/gui target/release/render_offline "$stage/"
           mkdir -p "$stage/python"
           rsync -a \
             --exclude '.venv' --exclude '__pycache__' --exclude '.pytest_cache' \
