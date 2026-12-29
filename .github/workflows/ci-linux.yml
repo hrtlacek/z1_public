@@ -61,6 +61,7 @@ concurrency:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     # `tasks/20261222-11_22_18` ("Linux CI fail"), real CI failure:
     # `System.IO.IOException: No space left on device` -- the runner's
     # own disk filled up partway through the job. Unlike release-
