@@ -29,6 +29,8 @@ In comparison to the environments listed above, the following features/ideas are
 - An integrated *Timeline* + support for independent patcher timelines.
 - Nodes can be rotated, leading to *cleaner block diagrams*.
 - *single-sample delay feedbacks* can be used everywhere.
+- Support for latex/math expressions in nodes, rendered latex-like 
+- comments support markdown and math, leading to comprehensible documentation.
 - Easy *offline rendering* from the command line
 - Full *Linux* support
 - sample-accurate timing in message domain.
