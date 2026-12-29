@@ -48,6 +48,10 @@ For the moment, go to [Releases](https://github.com/hrtlacek/z1_public/releases)
  
 Then, go to [`tutorial.md`](tutorial.md) or simply open some of the patches that come with the software and explore.
 
+### Intro Video
+
+[![Introduction](https://img.youtube.com/vi/VorTECsUyto/0.jpg)](https://www.youtube.com/watch?v=VorTECsUyto)
+
 ## Roadmap & Open bugs
 If everything works out, on first open, you will be asked to allow submitting anonymized crash reports.
 
