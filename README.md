@@ -7,7 +7,7 @@
 
 ## What?
 
-This is an open source rust based tool for composition, sound design, exploration of signal processing concepts with support for symbolic analysis of those. Inspiration is taken from Environments such as Max/MSP, Puredata, Supercollider, python, Simulink, FAUST, TouchDesigner.
+This is a (not yet open source) rust based tool for composition, sound design, exploration of signal processing concepts with support for symbolic analysis of those. Inspiration is taken from Environments such as Max/MSP, Puredata, Supercollider, python, Simulink, FAUST, TouchDesigner.
 Tested on Linux (Manjaro, Arch) and Mac OS.
 
 The aim of this project is to tightly connect:
