@@ -16,5 +16,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           # A job that never got a runner has no steps; a real test failure has steps.
-          n=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" --jq '[.jobs[] | select(.conclusion=="failure" and (.steps|length)==0)] | length')
-          if [ "$n" -gt 0 ]; then gh run rerun "$RUN" --failed -R "$REPO"; fi
+          # Such a job ends "cancelled" (the run itself ends "failure"), so match both.
+          n=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" --jq '[.jobs[] | select((.conclusion=="failure" or .conclusion=="cancelled") and (.steps|length)==0)] | length')
+          echo "unacquired jobs: $n"
+          if [ "$n" -gt 0 ]; then gh run rerun "$RUN" -R "$REPO"; fi
