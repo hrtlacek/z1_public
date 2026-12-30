@@ -1,3 +1,5 @@
+<p align="center"><img src="img/icon/z1.png" alt="z+1" width="160"></p>
+
 # $z^{+1}$
 
 [![macOS CI](https://github.com/hrtlacek/z1_public/actions/workflows/ci-macos.yml/badge.svg)](https://github.com/hrtlacek/z1_public/actions/workflows/ci-macos.yml)
