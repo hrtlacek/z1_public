@@ -44,7 +44,11 @@ In comparison to the environments listed above, the following features/ideas are
 - a vim-like text editor mode that is even more keyboard friendly.
 
 ## Get started
-For the moment, go to [Releases](https://github.com/hrtlacek/z1_public/releases) and install. 
+For the moment, go to [Releases](https://github.com/hrtlacek/z1_public/releases) and install.
+
+- **macOS (Apple Silicon):** unzip, move `Z1.app` to `/Applications`, then **right-click → Open** the first time (the app isn't signed with a paid Apple account). If macOS says it is damaged, run `xattr -dr com.apple.quarantine /Applications/Z1.app` and try again. Audio input (`Adc`) may not work in the app yet.
+- **Linux (x86_64):** `tar -xzf z1-linux-x86_64-vX.Y.Z.tar.gz`, then run `./z1` inside the extracted folder. Needs ALSA (`libasound2`) on the system.
+- **Optional:** the Python features (Analyze panel, console, notebooks, buffer scripts) need [`uv`](https://docs.astral.sh/uv/getting-started/installation/).
  
 Then, go to [`tutorial.md`](tutorial.md) or simply open some of the patches that come with the software and explore.
 
