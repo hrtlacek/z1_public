@@ -6,6 +6,9 @@
 [![macOS Release](https://github.com/hrtlacek/z1_public/actions/workflows/release-macos.yml/badge.svg)](https://github.com/hrtlacek/z1_public/actions/workflows/release-macos.yml)
 [![Linux CI](https://github.com/hrtlacek/z1_public/actions/workflows/ci-linux.yml/badge.svg)](https://github.com/hrtlacek/z1_public/actions/workflows/ci-linux.yml)
 [![Linux Release](https://github.com/hrtlacek/z1_public/actions/workflows/release-linux.yml/badge.svg)](https://github.com/hrtlacek/z1_public/actions/workflows/release-linux.yml)
+[![Version](https://img.shields.io/github/v/release/hrtlacek/z1_public?label=version)](https://github.com/hrtlacek/z1_public/releases/latest)
+[![Instagram](https://img.shields.io/badge/Instagram-zplusone__audio-E4405F?logo=instagram&logoColor=white)](https://www.instagram.com/zplusone_audio/)
+
 
 ## What?
 
@@ -59,5 +62,31 @@ Then, go to [`tutorial.md`](tutorial.md) or simply open some of the patches that
 [![Introduction](https://img.youtube.com/vi/VorTECsUyto/0.jpg)](https://www.youtube.com/watch?v=VorTECsUyto)
 
 ## Roadmap & Open bugs
-If everything works out, on first open, you will be asked to allow submitting anonymized crash reports.
+
+Bugtracking: If everything works out, on first open, you will be asked to allow submitting anonymized crash reports. These will automatically become issues on a separate repo.
+Please submit bugs as issues here in this repo as well.
+
+### Changelog
+31.12.2026 (v0.2.13)
+- Light Theme default, the light/dark choice is now saved.
+- UI Elements suc as `fader` can now be interacted with without pressing ctrl/cmd. To move them, one now has to box select them first or hold ctrl/cmd. Shift+drag also moves them and lets you insert them into an existing connection or take them out of one. Shift+arrow keys still works to move.
+- introduced upsampling and downsampling of abstractions (right-click menu) and codeboxes (`up 2` at the beginning of a DSL codebox).
+- fader UI cleanup.
+- showing CPU consumption per node.
+- showing what parts of a patch are calculated block-wise and what are calculating sample-per-sample.
+- msg domain: New `randbangs` function, `repeats` attribute for `metro`, weights for `choice`, `random(low=, high=)`.
+- msg domain: lists can hold lists, so a chord is a real value (`c = [62,65]; l = [60, c]` or a function returning a list plays the chord).
+- msg domain: every `emit` of a firing is sent, in order (before, only the last one per outlet).
+- msg domain: `d.note` field access, `.quant()`, `len()`, `walk()`, ranges inside lists (`[0..3]`).
+- `Delay` takes a note length as its delay time (`Delay 1000 4n*3`).
+- `voiceTime`: ms since the poly voice's latest note-on.
+- automation editor: shift+drag box-selects breakpoints to move them together.
+- console: Clear button visible when docked at the bottom.
+- patches: Virtual Analog Ladder Filter (Resonant Lowpass, tanh non-linearity).
+- stateful DSL code in codeboxes (`state x=0` or just `state foo` will create a variable that can be used as a delay of 1 sample, optionally initialized.).
+- fixed a crash a user experienced on mac os.
+- fixed a crash with an `EQgui` inside a polybox, and private buffers inside a polybox not being filled by their init script.
+
+
+
 
