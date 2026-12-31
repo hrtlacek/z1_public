@@ -67,9 +67,14 @@ Bugtracking: If everything works out, on first open, you will be asked to allow 
 Please submit bugs as issues here in this repo as well.
 
 ### Changelog
+31.12.2026 (v0.2.14)
+- polybox: faders, sliders, number boxes and buttons inside a polybox now work (they set every voice).
+- polybox: scopes, meters and readouts work when drilled into a patch inside a polybox, and fader meters stay after drilling out.
+- many more faders/meters are shown live (up to 1024 instead of 16).
+
 31.12.2026 (v0.2.13)
 - Light Theme default, the light/dark choice is now saved.
-- UI Elements suc as `fader` can now be interacted with without pressing ctrl/cmd. To move them, one now has to box select them first or hold ctrl/cmd. Shift+drag also moves them and lets you insert them into an existing connection or take them out of one. Shift+arrow keys still works to move.
+- UI Elements such as `fader` can now be interacted with without pressing ctrl/cmd. To move them, one now has to box select them first or hold ctrl/cmd. Shift+drag also moves them and lets you insert them into an existing connection or take them out of one. Shift+arrow keys still works to move.
 - introduced upsampling and downsampling of abstractions (right-click menu) and codeboxes (`up 2` at the beginning of a DSL codebox).
 - fader UI cleanup.
 - showing CPU consumption per node.
@@ -81,7 +86,7 @@ Please submit bugs as issues here in this repo as well.
 - `Delay` takes a note length as its delay time (`Delay 1000 4n*3`).
 - `voiceTime`: ms since the poly voice's latest note-on.
 - automation editor: shift+drag box-selects breakpoints to move them together.
-- console: Clear button visible when docked at the bottom.
+- Bugfix: console: Clear button visible when docked at the bottom.
 - patches: Virtual Analog Ladder Filter (Resonant Lowpass, tanh non-linearity).
 - stateful DSL code in codeboxes (`state x=0` or just `state foo` will create a variable that can be used as a delay of 1 sample, optionally initialized.).
 - fixed a crash a user experienced on mac os.
